@@ -1,0 +1,23 @@
+Domain,Category,Old reference-based count,Correct row-based count,Correction,Correct percentage
+Preprocessing approaches,[PERCENTAGE DENOMINATOR],61,64,3,100.0
+Preprocessing approaches,Feature scaling/standardization,16,16,0,25.0
+Preprocessing approaches,Feature selection,6,6,0,9.4
+Preprocessing approaches,Data transformation,3,3,0,4.7
+Preprocessing approaches,Data cleaning,23,24,1,37.5
+Preprocessing approaches,Data windowing,3,3,0,4.7
+Preprocessing approaches,Clustering,4,4,0,6.2
+Preprocessing approaches,Missing data imputation,21,22,1,34.4
+Preprocessing approaches,Oversampling (SMOTE),13,13,0,20.3
+Feature type,[PERCENTAGE DENOMINATOR],110,113,3,100.0
+Feature type,Summary features,89,90,1,79.6
+Feature type,Longitudinal features,22,24,2,21.2
+Data splitting,[PERCENTAGE DENOMINATOR],93,95,2,100.0
+Data splitting,K-Fold,29,29,0,30.5
+Data splitting,K-Fold+Test,10,10,0,10.5
+Data splitting,LOOCV,20,20,0,21.1
+Data splitting,Train-Test/Val,29,29,0,30.5
+Data splitting,Train-Test-Val,7,7,0,7.4
+Model validation,[PERCENTAGE DENOMINATOR],93,95,2,100.0
+Model validation,Internal validation (other),76,77,1,81.1
+Model validation,Separate holdout validation (internal),9,9,0,9.5
+Model validation,External validation,9,9,0,9.5

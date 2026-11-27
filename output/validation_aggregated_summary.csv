@@ -1,0 +1,5 @@
+Validation group,Number of studies,Percentage denominator,Percentage
+Internal validation (other),77,95,81.1
+Separate holdout validation (internal),9,95,9.5
+TOTAL INTERNAL (including holdout),86,95,90.5
+External validation,9,95,9.5

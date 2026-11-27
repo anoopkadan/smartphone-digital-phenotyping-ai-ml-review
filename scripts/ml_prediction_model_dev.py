@@ -1,43 +1,28 @@
 # -*- coding: utf-8 -*-
-"""
-Created on Thu Jul  2 16:51:40 2026
+"""Full 137-study counting audit (no AI/ML-only filtering).
 
-@author: ak7u24
-"""
-"""
-Grouped horizontal bar chart for conventional ML model-development characteristics.
+This is the corrected row-level counting script from the original full-audit
+stage. All four analysis domains use the complete Excel input dataset.
 
-This script creates one figure with four grouped sections:
-    1. Preprocessing approaches
-    2. Feature type
-    3. Data-splitting approaches
-    4. Model-validation approaches
+Corrections:
+  * Unique Excel row ID, not abbreviated Study Reference, identifies a study.
+  * Repeated values within a study/category count once.
+  * The denominators include coded study rows, not unique reference strings.
+  * Feature selection codes are included in preprocessing.
+  * Holdout is displayed separately, but included in total internal validation.
 
-Input:
-    inputs/ml_prediction_model_dev.xlsx
+Run (from project scripts folder):
+  python ml_prediction_model_dev_full_counting_audit.py
 
-Required columns:
-    Study Reference
-    pre_processing
-    featute_type
-    data_splitting
-    model_validation
+Or specify the corrected workbook:
+  python ml_prediction_model_dev_full_counting_audit.py \
+    --input "input/ml_prediction_model_dev.xlsx" --output-dir "output"
 
-Outputs:
-    output/model_development_characteristics_summary.xlsx
-    output/model_development_characteristics_grouped_bar_plot.png
-    output/model_development_characteristics_grouped_bar_plot.pdf
-    output/model_development_characteristics_grouped_bar_plot.svg
-
-Notes:
-    - Multiple values separated by semicolons are counted separately.
-    - NA / Na / N/A / missing values are excluded.
-    - Each study is counted once per category within each domain.
-    - "Summary and Longitudinal" is counted under both Summary features and
-      Longitudinal features.
+Requires: pandas, numpy, matplotlib, openpyxl. No artifact_tool.
 """
 
 from pathlib import Path
+import argparse
 import re
 import unicodedata
 
@@ -54,6 +39,7 @@ from matplotlib.patches import Patch
 SCRIPT_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SCRIPT_DIR.parent
 
+# Default to an input/ folder beside the project, but allow an explicit CLI path.
 INPUT_FILE = PROJECT_ROOT / "input" / "ml_prediction_model_dev.xlsx"
 OUTPUT_DIR = PROJECT_ROOT / "output"
 
@@ -96,6 +82,7 @@ SHOW_LEGEND = True
 # Set any category to False to remove it from the plot and summary table.
 INCLUDE_PREPROCESSING = {
     "Feature scaling/standardization": True,
+    "Feature selection": True,
     "Data transformation": True,
     "Data cleaning": True,
     "Data windowing": True,
@@ -118,13 +105,14 @@ INCLUDE_DATA_SPLITTING = {
 }
 
 INCLUDE_MODEL_VALIDATION = {
-    "Internal validation": True,
-    "Separate holdout validation": True,
+    "Internal validation (other)": True,
+    "Separate holdout validation (internal)": True,
     "External validation": True,
 }
 
 PREPROCESSING_ORDER = [
     "Feature scaling/standardization",
+    "Feature selection",
     "Data transformation",
     "Data cleaning",
     "Data windowing",
@@ -147,8 +135,8 @@ DATA_SPLITTING_ORDER = [
 ]
 
 MODEL_VALIDATION_ORDER = [
-    "Internal validation",
-    "Separate holdout validation",
+    "Internal validation (other)",
+    "Separate holdout validation (internal)",
     "External validation",
 ]
 
@@ -173,7 +161,7 @@ DOMAIN_COLORS = {
 # --------------------------------------------------
 
 plt.rcParams.update({
-    "font.family": "Arial",
+    "font.family": "DejaVu Sans",
     "font.size": 10,
     "axes.titlesize": 12,
     "axes.labelsize": 10,
@@ -272,6 +260,9 @@ def map_preprocessing_token(token: str) -> str | None:
     ):
         return "Feature scaling/standardization"
 
+    if "selection" in key or "select features" in key:
+        return "Feature selection"
+
     if "transformation" in key or "transform" in key:
         return "Data transformation"
 
@@ -365,7 +356,7 @@ def map_model_validation_token(token: str) -> str | None:
         or "test set" in key
         or "separate test" in key
     ):
-        return "Separate holdout validation"
+        return "Separate holdout validation (internal)"
 
     if (
         "internal" in key
@@ -377,7 +368,7 @@ def map_model_validation_token(token: str) -> str | None:
         or "train test" in key
         or "validation set" in key
     ):
-        return "Internal validation"
+        return "Internal validation (other)"
 
     return None
 
@@ -420,6 +411,10 @@ def load_data(file_path: Path) -> pd.DataFrame:
 
     df = df.copy()
     df[STUDY_ID_COLUMN] = df[STUDY_ID_COLUMN].fillna("missing_study_id")
+    # References such as "G et al. (2025)" are NOT unique study identifiers.
+    # Assign an immutable row identifier so distinct studies are not merged.
+    df["__study_row_id"] = np.arange(1, len(df) + 1)
+    df["Excel source row"] = df["__study_row_id"] + 1
 
     return df
 
@@ -431,11 +426,11 @@ def load_data(file_path: Path) -> pd.DataFrame:
 def get_denominator(df: pd.DataFrame, domain_column: str) -> int:
     """Get denominator for percentages."""
     if PERCENT_DENOMINATOR_MODE == "all_studies":
-        return int(df[STUDY_ID_COLUMN].nunique())
+        return int(df["__study_row_id"].nunique())
 
     if PERCENT_DENOMINATOR_MODE == "valid_domain_studies":
         valid_df = df[df[domain_column].apply(study_has_valid_domain_value)]
-        return int(valid_df[STUDY_ID_COLUMN].nunique())
+        return int(valid_df["__study_row_id"].nunique())
 
     raise ValueError(
         "PERCENT_DENOMINATOR_MODE must be either 'valid_domain_studies' "
@@ -455,6 +450,7 @@ def create_domain_long_table(
 
     for _, row in df.iterrows():
         study_id = row[STUDY_ID_COLUMN]
+        study_row_id = row["__study_row_id"]
         tokens = split_semicolon_cell(row[source_column])
 
         for token in tokens:
@@ -474,6 +470,8 @@ def create_domain_long_table(
 
                 records.append({
                     "Study Reference": study_id,
+                    "__study_row_id": study_row_id,
+                    "Excel source row": study_row_id + 1,
                     "Domain": domain_name,
                     "Raw value": token,
                     "Category": category,
@@ -483,11 +481,11 @@ def create_domain_long_table(
 
     if long_table.empty:
         return pd.DataFrame(
-            columns=["Study Reference", "Domain", "Raw value", "Category"]
+            columns=["Study Reference", "__study_row_id", "Excel source row", "Domain", "Raw value", "Category"]
         )
 
     long_table = long_table.drop_duplicates(
-        subset=["Study Reference", "Domain", "Category"]
+        subset=["__study_row_id", "Domain", "Category"]
     )
 
     return long_table
@@ -517,7 +515,7 @@ def create_summary_table(
         counts = (
             long_table
             .groupby(["Domain", "Category"], as_index=False)
-            .agg(**{"Number of studies": ("Study Reference", "nunique")})
+            .agg(**{"Number of studies": ("__study_row_id", "nunique")})
         )
 
         base = (
@@ -620,6 +618,85 @@ def create_all_summary_tables(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFr
 
 
 # --------------------------------------------------
+# Independent coding and denominator checks
+# --------------------------------------------------
+
+def get_domain_settings():
+    return [
+        ("Preprocessing approaches", PREPROCESSING_COLUMN, map_preprocessing_token, INCLUDE_PREPROCESSING),
+        ("Feature type", FEATURE_TYPE_COLUMN, map_feature_type_token, INCLUDE_FEATURE_TYPE),
+        ("Data splitting", DATA_SPLITTING_COLUMN, map_data_splitting_token, INCLUDE_DATA_SPLITTING),
+        ("Model validation", MODEL_VALIDATION_COLUMN, map_model_validation_token, INCLUDE_MODEL_VALIDATION),
+    ]
+
+
+def audit_input_codes(df: pd.DataFrame) -> pd.DataFrame:
+    """Hard-fail on unrecognised non-missing values; preserve audit trail."""
+    coverage_records = []
+    unmapped = []
+    print("\nSOURCE-DATA COVERAGE AUDIT")
+    for domain, column, mapper, includes in get_domain_settings():
+        coded = 0
+        mapped = 0
+        for _, row in df.iterrows():
+            tokens = split_semicolon_cell(row[column])
+            if not tokens:
+                continue
+            coded += 1
+            good = False
+            for token in tokens:
+                cats = mapper(token)
+                if cats is None or cats == []:
+                    unmapped.append((row["Excel source row"], row[STUDY_ID_COLUMN], domain, token))
+                else:
+                    good = True
+            if good:
+                mapped += 1
+        coverage_records.append({
+            "Domain": domain,
+            "Input study rows": len(df),
+            "Rows with non-missing source code": coded,
+            "Rows with no code": len(df) - coded,
+            "Rows with at least one mapped category": mapped,
+        })
+        print(f"  {domain}: {coded} coded rows; {len(df)-coded} missing; {mapped} mapped")
+    if unmapped:
+        examples = "\n".join(f"  Excel row {r}, {st}, {domain}: {raw!r}" for r,st,domain,raw in unmapped[:25])
+        raise ValueError(f"Unmapped category values (must update mapping before plotting):\n{examples}")
+    return pd.DataFrame(coverage_records)
+
+
+def counting_comparison(df: pd.DataFrame, long_table: pd.DataFrame,
+                        summary_table: pd.DataFrame) -> pd.DataFrame:
+    """Compare erroneous reference-label counts with corrected unique-row counts."""
+    records=[]
+    for domain, column, _mapper, _include in get_domain_settings():
+        valid = df[df[column].apply(study_has_valid_domain_value)]
+        legacy_denominator = int(valid[STUDY_ID_COLUMN].nunique())
+        corrected_denominator = int(valid["__study_row_id"].nunique())
+        records.append({
+            "Domain": domain, "Category": "[PERCENTAGE DENOMINATOR]",
+            "Old reference-based count": legacy_denominator,
+            "Correct row-based count": corrected_denominator,
+            "Correction": corrected_denominator-legacy_denominator,
+            "Correct percentage": 100.0 if corrected_denominator else 0.0,
+        })
+        for _, row in summary_table[summary_table["Domain"]==domain].iterrows():
+            cat=row["Category"]
+            this=long_table[(long_table["Domain"]==domain)&(long_table["Category"]==cat)]
+            old=int(this[STUDY_ID_COLUMN].nunique())
+            new=int(row["Number of studies"])
+            records.append({
+                "Domain": domain, "Category": cat,
+                "Old reference-based count": old,
+                "Correct row-based count": new,
+                "Correction": new-old,
+                "Correct percentage": float(row["Percentage"]),
+            })
+    return pd.DataFrame(records)
+
+
+# --------------------------------------------------
 # Plotting
 # --------------------------------------------------
 
@@ -665,6 +742,7 @@ def plot_grouped_horizontal_bar(
     output_png: Path,
     output_pdf: Path,
     output_svg: Path,
+    population_label: str = "",
 ) -> None:
     """Create grouped horizontal bar chart."""
     plot_table = build_plot_table(summary_table)
@@ -759,24 +837,28 @@ def plot_grouped_horizontal_bar(
             "Percentages use all unique studies in the input file as the denominator."
         )
 
+    val = summary_table[summary_table["Domain"] == "Model validation"]
+    val_counts = dict(zip(val["Category"], val["Number of studies"]))
+    internal_all = int(val_counts.get("Internal validation (other)", 0) +
+                       val_counts.get("Separate holdout validation (internal)", 0))
+    val_den = int(val["Percentage denominator"].iloc[0]) if not val.empty else 0
+    internal_desc = (f"Holdout testing is a subtype of internal validation; combined internal "
+                     f"n={internal_all}/{val_den} ({100*internal_all/val_den:.1f}%). "
+                     if val_den else "")
     fig.text(
-        0.01,
-        0.01,
-        (
-            "Categories may be non-mutually exclusive; studies could contribute to "
-            "more than one category within a domain. " + note
-        ),
-        ha="left",
-        fontsize=8,
+        0.01, 0.012,
+        (population_label + ". " if population_label else "") +
+        "Categories can be non-mutually exclusive. " + note + "\n" + internal_desc,
+        ha="left", va="bottom", fontsize=8,
     )
 
-    fig.tight_layout(rect=[0, 0.05, 1, 1])
+    fig.tight_layout(rect=[0, 0.085, 1, 1])
 
     fig.savefig(output_png, dpi=OUTPUT_DPI, bbox_inches="tight", facecolor="white")
     fig.savefig(output_pdf, bbox_inches="tight", facecolor="white")
     fig.savefig(output_svg, bbox_inches="tight", facecolor="white")
 
-    plt.show()
+    plt.close(fig)
 
     print(f"Plot saved to: {output_png.resolve()}")
 
@@ -790,10 +872,13 @@ def save_summary_workbook(
     long_table: pd.DataFrame,
     df: pd.DataFrame,
     output_path: Path,
+    coverage: pd.DataFrame,
+    comparison: pd.DataFrame,
 ) -> None:
-    """Save summary, long-format mapping, and cleaned source columns."""
+    """Save counts, historical comparison, mapping and source coverage."""
     cleaned_source = df[
         [
+            "Excel source row",
             STUDY_ID_COLUMN,
             PREPROCESSING_COLUMN,
             FEATURE_TYPE_COLUMN,
@@ -815,6 +900,10 @@ def save_summary_workbook(
             index=False,
         )
 
+        comparison.to_excel(writer, sheet_name="Counting audit", index=False)
+        coverage.to_excel(writer, sheet_name="Domain coverage", index=False)
+
+
         cleaned_source.to_excel(
             writer,
             sheet_name="Cleaned source columns",
@@ -828,30 +917,72 @@ def save_summary_workbook(
 # Main workflow
 # --------------------------------------------------
 
+def validation_audit(df: pd.DataFrame, summary_table: pd.DataFrame, output_dir: Path) -> None:
+    """Report mutually exclusive subcategories and inclusive internal total.
+
+    Holdout is a subset of internal validation. The plot keeps the finer-grained
+    bars without double-counting the aggregate internal total as a fourth bar.
+    """
+    validation = summary_table[summary_table["Domain"] == "Model validation"]
+    counts = dict(zip(validation["Category"], validation["Number of studies"]))
+    other = int(counts.get("Internal validation (other)", 0))
+    holdout = int(counts.get("Separate holdout validation (internal)", 0))
+    external = int(counts.get("External validation", 0))
+    total_internal = other + holdout
+    n_valid = get_denominator(df, MODEL_VALIDATION_COLUMN)
+    n_coded = other + holdout + external
+    print("\nVALIDATION AUDIT")
+    print(f"Input rows: {len(df)}; coded validation records: {n_valid}")
+    print(f"Other internal: {other}; separate holdout (internal): {holdout}; external: {external}")
+    print(f"TOTAL INTERNAL (including holdout): {total_internal}/{n_valid} ({100 * total_internal / n_valid:.1f}%)" if n_valid else "No validation data")
+    print(f"External: {external}/{n_valid} ({100 * external / n_valid:.1f}%)" if n_valid else "")
+    if n_coded != n_valid:
+        raise ValueError(f"Unmatched or overlapping validation records: {n_coded} != {n_valid}. Review the source labels.")
+    if df[STUDY_ID_COLUMN].duplicated().any():
+        print("NOTE: abbreviated study references repeat; distinct Excel rows are counted separately.")
+    audit = pd.DataFrame([
+        {"Validation group": "Internal validation (other)", "Number of studies": other},
+        {"Validation group": "Separate holdout validation (internal)", "Number of studies": holdout},
+        {"Validation group": "TOTAL INTERNAL (including holdout)", "Number of studies": total_internal},
+        {"Validation group": "External validation", "Number of studies": external},
+    ])
+    audit["Percentage denominator"] = n_valid
+    audit["Percentage"] = (audit["Number of studies"] / n_valid * 100).round(1) if n_valid else 0.0
+    audit.to_csv(output_dir / "validation_aggregated_summary.csv", index=False)
+
+
 def main() -> None:
-    """Run full workflow."""
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-
-    print(f"Reading input file: {INPUT_FILE.resolve()}")
-
-    df = load_data(INPUT_FILE)
-
+    """Run workflow with an explicit dataset to prevent stale-file results."""
+    parser = argparse.ArgumentParser(description="Plot ML model-development characteristics")
+    parser.add_argument("--input", type=Path, default=INPUT_FILE,
+                        help="Corrected ml_prediction_model_dev.xlsx file")
+    parser.add_argument("--output-dir", type=Path, default=OUTPUT_DIR)
+    args = parser.parse_args()
+    input_file = args.input.expanduser().resolve()
+    output_dir = args.output_dir.expanduser().resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    print(f"Reading input file: {input_file}")
+    df = load_data(input_file)
+    print(f"Analysis population: all {len(df)} study rows (no population filtering)")
+    coverage = audit_input_codes(df)
     summary_table, long_table = create_all_summary_tables(df)
-
-    save_summary_workbook(
-        summary_table=summary_table,
-        long_table=long_table,
-        df=df,
-        output_path=OUTPUT_TABLE,
-    )
-
+    comparison = counting_comparison(df, long_table, summary_table)
+    comparison.to_csv(output_dir / "all_categories_counting_audit.csv", index=False)
+    validation_audit(df, summary_table, output_dir)
+    print("\nCORRECTED CATEGORY COUNTS")
+    for _, row in summary_table.iterrows():
+        print(f"  {row['Domain']} | {row['Category']}: "
+              f"{row['Number of studies']}/{row['Percentage denominator']} "
+              f"({row['Percentage']:.1f}%)")
+    save_summary_workbook(summary_table, long_table, df,
+                          output_dir / OUTPUT_TABLE.name, coverage, comparison)
     plot_grouped_horizontal_bar(
-        summary_table=summary_table,
-        output_png=OUTPUT_PLOT_PNG,
-        output_pdf=OUTPUT_PLOT_PDF,
-        output_svg=OUTPUT_PLOT_SVG,
+        summary_table,
+        output_dir / OUTPUT_PLOT_PNG.name,
+        output_dir / OUTPUT_PLOT_PDF.name,
+        output_dir / OUTPUT_PLOT_SVG.name,
+        population_label=f"All included studies (n={len(df)})",
     )
-
     print("\nModel-development characteristics analysis completed successfully.")
 
 

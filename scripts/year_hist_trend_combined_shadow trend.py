@@ -348,7 +348,7 @@ def plot_combined_temporal_trend(
         combined_table["Multimodal/Hybrid"],
         marker="o",
         linewidth=2,
-        label="Multimodal/Hybrid",
+        label="Multimodal sensing",
         zorder=3
     )
 

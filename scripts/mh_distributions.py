@@ -64,7 +64,7 @@ OUTPUT_PLOT_SVG = OUTPUT_DIR / "mental_health_condition_distribution_plot.svg"
 MH_DOMAIN_COLUMN = "mh_domain"
 STUDY_REFERENCE_COLUMN = "Study Reference"
 
-TOTAL_INCLUDED_STUDIES = 117
+TOTAL_INCLUDED_STUDIES = 137
 
 STANDARD_CONDITIONS = [
     "Depression",
